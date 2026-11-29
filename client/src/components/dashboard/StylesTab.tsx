@@ -144,16 +144,21 @@ export default function StylesTab() {
   const utils = trpc.useUtils();
   const { season } = useSeason();
 
-  // Heel heights from DB (for Dress Shoe, Dress Sandal, Wedge categories)
-  const { data: heelHeightData = [] } = trpc.heelHeight.getAll.useQuery(undefined, { staleTime: 300_000 });
+  // Saved last-level heel heights apply to every style on that exact last.
+  const { data: heelHeightData = [] } = trpc.heelHeight.getAll.useQuery(undefined, {
+    staleTime: 0,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+  });
   const heelHeightMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const row of heelHeightData as Array<{ lastName: string; heelHeightCm: number }>) {
-      map.set(row.lastName.toUpperCase(), row.heelHeightCm);
+      if (typeof row.heelHeightCm === "number" && Number.isFinite(row.heelHeightCm) && row.heelHeightCm >= 0) {
+        map.set(row.lastName.trim().toUpperCase(), row.heelHeightCm);
+      }
     }
     return map;
   }, [heelHeightData]);
-  const HEEL_HEIGHT_CATEGORIES = new Set(["DRESS SHOE", "DRESS SANDAL", "WEDGE", "DRESS WEDGE", "CASUAL WEDGE"]);
 
   // Cancelled styles
   const { cancelledSet, raw: cancelledList } = useCancelledStyles(season);
@@ -1733,12 +1738,11 @@ export default function StylesTab() {
                   <span className="hidden sm:inline">Measurements</span>
                 </button>
                 {(() => {
-                  const hh = heelHeightMap.get(last.toUpperCase());
-                  const hasDressCategory = lastStyles.some(s => HEEL_HEIGHT_CATEGORIES.has(s.category));
-                  if (hh != null && hasDressCategory) {
+                  const hh = heelHeightMap.get(last.trim().toUpperCase());
+                  if (hh != null) {
                     return (
-                      <span className="text-xs px-1.5 py-0.5 rounded font-medium" style={{ background: "oklch(0.94 0.06 30)", color: "oklch(0.45 0.14 30)" }}>
-                        {hh}cm
+                      <span data-heel-height-last={last} title="Heel height" className="text-xs px-1.5 py-0.5 rounded font-medium" style={{ background: "oklch(0.94 0.06 30)", color: "oklch(0.45 0.14 30)" }}>
+                        {hh} cm
                       </span>
                     );
                   }
@@ -1800,6 +1804,7 @@ export default function StylesTab() {
                       const styleSize11 = getStyleSize11(style.style);
                       const styleSampleStatus = getStyleSampleStatus(style.style);
                       const hasNewSkus = getSkusForStyle(style.style).some((s) => s.is_new);
+                      const styleHeelHeight = heelHeightMap.get(last.trim().toUpperCase());
                       return (
                         <React.Fragment key={style.style}>
                           <tr
@@ -1882,6 +1887,13 @@ export default function StylesTab() {
                                       Edit details
                                     </button>
                                   )}
+                                  <span
+                                    data-heel-height-style={style.style}
+                                    title={styleHeelHeight != null ? `Heel height for ${last}` : `Heel height not yet recorded for ${last}`}
+                                    className="w-full text-[11px] leading-4 text-muted-foreground"
+                                  >
+                                    Heel {styleHeelHeight != null ? `${styleHeelHeight} cm` : "—"}
+                                  </span>
                                 </div>
                               </div>
                             </td>
