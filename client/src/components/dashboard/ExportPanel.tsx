@@ -12,6 +12,9 @@ import * as XLSX from "xlsx";
 import { sortFullExportRowsByStyle } from "@shared/fullExportOrder";
 import { getSeasonFileLabel } from "@shared/seasonLabel";
 import { formatSkuExportLabel, getSkuExportFields } from "@shared/skuExportLabel";
+import { buildFullExportSize11Map } from "@shared/fullExportSize11";
+import { buildSkuMetaLookup, getSkuMetaCompositeKey } from "@shared/skuMetaIdentity";
+import { buildSampleReceiptLookup, resolveSampleReceiptStatus, sampleReceiptIdentity } from "@shared/sampleReceiptTracking";
 import {
   buildAp21SkuColourDescriptionMap,
   resolveAp21SkuColourDescription,
@@ -105,7 +108,7 @@ const FULL_EXPORT_KEYS = FULL_EXPORT_ALL_COLS.map((column) => column.key);
 const SHOW_AP21_PRODUCT_EXPORT = false;
 
 export default function ExportPanel({ onClose }: Props) {
-  const { mergedRawSkus, mergedStyles } = useCustomSkus();
+  const { mergedRawSkus, mergedStyles, isLoading: rangeLoading } = useCustomSkus();
   const { season } = useSeason();
   const [exporting, setExporting] = useState<string | null>(null);
   const [showPptxSync, setShowPptxSync] = useState(false);
@@ -486,15 +489,21 @@ export default function ExportPanel({ onClose }: Props) {
     "Sample Status": 14, "Fit Rating": 18, "Fitting Notes": 24,
   };
 
-  function buildFullDataWorkbook() {
+  function buildFullDataWorkbook(
+    freshSkuMetadata: typeof skuMetaList,
+    freshParents: Array<{ style: string; isSize11?: boolean | null }>,
+  ) {
       const selectedKeys = FULL_EXPORT_KEYS;
+      const activeSkus = (mergedRawSkus as any[]).filter((sku: any) =>
+        !cancelledStyleSet.has(sku.style) && !cancelledSkuSet.has(`${sku.style}|${sku.colour}|${sku.leather}`));
+      const freshLookup = buildSkuMetaLookup(freshSkuMetadata);
+      const receiptLookup = buildSampleReceiptLookup(freshSkuMetadata, activeSkus);
+      const size11ByStyle = buildFullExportSize11Map(activeSkus, freshSkuMetadata, freshParents);
 
       const rows = sortFullExportRowsByStyle(
-        (mergedRawSkus as any[])
-          .filter((sku: any) => !cancelledStyleSet.has(sku.style) && !cancelledSkuSet.has(`${sku.style}|${sku.colour}|${sku.leather}`))
+        activeSkus
           .map((sku: any) => {
-          const key = `${sku.style}|${sku.colour}|${sku.leather}` as string;
-          const meta = skuMetaMap[key];
+          const meta = freshLookup.byComposite[getSkuMetaCompositeKey(sampleReceiptIdentity(sku))];
           const lastName = (styleLookup[sku.style]?.last ?? "").toUpperCase();
           const category = styleLookup[sku.style]?.category ?? "";
           const heelHeight = heelHeightMap.get(lastName) ?? "";
@@ -514,8 +523,11 @@ export default function ExportPanel({ onClose }: Props) {
             // Example: BLACK VINTAGE/BLACK SUEDE (no spaces around the slash).
             "Colour / Leather": exportFields.colourLeather,
             Status: sku.is_new ? "New" : "Existing",
-            "Size 11": meta?.isSize11 ? "Yes" : "No",
-            "Sample Status": meta?.sampleStatus === "received" ? "Received" : meta?.sampleStatus === "fitting_sample" ? "Fitting Sample" : "Waiting",
+            "Size 11": size11ByStyle.get(sku.style) === true ? "Yes" : "No",
+            "Sample Status": (() => {
+              const status = resolveSampleReceiptStatus(receiptLookup, sku);
+              return status === "received" ? "Received" : status === "fitting_sample" ? "Fitting Sample" : "Waiting";
+            })(),
             "Fit Rating": (() => {
               const fr = (styleMetaMap as any)[sku.style]?.fitRating;
               if (!fr) return "";
@@ -555,12 +567,25 @@ export default function ExportPanel({ onClose }: Props) {
       return { wb, rows, selectedKeys };
   }
 
-  function exportFullData() {
+  async function buildFreshFullDataWorkbook() {
+    if (rangeLoading) throw new Error("The active range is still loading. Please try again in a moment.");
+    // Fetch at generation time: a previously opened panel must not export stale
+    // ticks, or convert an unresolved query's empty default into a false No.
+    const [freshSkuMetadata, freshParents] = await Promise.all([
+      utils.sku.getAll.fetch(),
+      utils.customStyle.getAll.fetch({ season }),
+    ]);
+    return buildFullDataWorkbook(freshSkuMetadata, freshParents);
+  }
+
+  async function exportFullData() {
     setExporting("full");
     try {
-      const { wb, rows, selectedKeys } = buildFullDataWorkbook();
+      const { wb, rows, selectedKeys } = await buildFreshFullDataWorkbook();
       XLSX.writeFile(wb, `${getSeasonFileLabel(season)}_Full_Export.xlsx`);
       toast.success(`Exported ${rows.length} SKUs · ${selectedKeys.length} columns`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not prepare the full export. Please try again.");
     } finally {
       setExporting(null);
     }
@@ -746,7 +771,7 @@ export default function ExportPanel({ onClose }: Props) {
             <div className="px-4 pb-4 pt-1 flex gap-2">
               <button
                 onClick={exportFullData}
-                disabled={exporting !== null}
+                disabled={exporting !== null || rangeLoading}
                 className="flex-1 flex items-center justify-center gap-2 py-2 px-4 rounded-lg text-xs font-semibold text-white transition-colors disabled:opacity-50"
                 style={{ background: "oklch(0.50 0.14 55)" }}
               >
@@ -755,6 +780,7 @@ export default function ExportPanel({ onClose }: Props) {
               </button>
               <button
                 onClick={() => setEmailFullDataOpen(true)}
+                disabled={exporting !== null || rangeLoading}
                 className="flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold border transition-colors disabled:opacity-50 hover:bg-muted"
                 style={{ borderColor: "var(--border)", color: "var(--foreground)" }}
                 title="Email Full Data Export"
@@ -813,7 +839,7 @@ export default function ExportPanel({ onClose }: Props) {
       season={getSeasonFileLabel(season)}
       defaultSubject={`TONY BIANCO ${getSeasonFileLabel(season)} — FULL DATA EXPORT`}
       buildAttachment={async () => {
-        const { wb } = buildFullDataWorkbook();
+        const { wb } = await buildFreshFullDataWorkbook();
         return workbookToEmailAttachment(wb, `${getSeasonFileLabel(season)}_Full_Export.xlsx`);
       }}
     />
