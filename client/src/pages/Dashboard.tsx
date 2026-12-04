@@ -23,7 +23,7 @@ import LeathersTab from "@/components/dashboard/LeathersTab";
 import ColoursTab from "@/components/dashboard/ColoursTab";
 import ColourLeatherTab from "@/components/dashboard/ColourLeatherTab";
 import ExportPanel from "@/components/dashboard/ExportPanel";
-import BuySessionsPanel from "@/components/dashboard/BuySessionsPanel";
+import BuySessionsTab from "@/components/dashboard/BuySessionsTab";
 import BuyAnalysisTab from "@/components/dashboard/BuyAnalysisTab";
 import PlanningAnalysisTab from "@/components/dashboard/PlanningAnalysisTab";
 import StyleCompareTab from "@/components/dashboard/StyleCompareTab";
@@ -303,7 +303,7 @@ export default function Dashboard() {
               {activeTab === "leathers" && `${skuData.leathers.length} unique leather types`}
               {activeTab === "colours" && `${skuData.colours.length} unique colours`}
               {activeTab === "colourleather" && "Colour/leather combinations"}
-              {activeTab === "buy-sessions" && "Manage weekly buy rounds — create, lock, and export independently"}
+              {activeTab === "buy-sessions" && "View footwear and handbag buy sessions separately"}
               {activeTab === "buy-analysis" && "Breakdown of pairs bought per session by category, leather, and colour/leather combo"}
               {activeTab === "planning-analysis" && "Merchandising planning for units, spend, margin coverage and remaining W27 buy"}
               {activeTab === "style-compare" && "Compare style imagery, active SKUs, FOBs, RRP, fit notes and bought units side by side"}
@@ -344,7 +344,7 @@ export default function Dashboard() {
               {activeTab === "leathers" && <LeathersTab />}
               {activeTab === "colours" && <ColoursTab />}
               {activeTab === "colourleather" && <ColourLeatherTab />}
-              {activeTab === "buy-sessions" && <BuySessionsPanel />}
+              {activeTab === "buy-sessions" && <BuySessionsTab />}
               {activeTab === "buy-analysis" && <BuyAnalysisTab />}
               {activeTab === "planning-analysis" && <PlanningAnalysisTab />}
               {activeTab === "style-compare" && <StyleCompareTab />}
