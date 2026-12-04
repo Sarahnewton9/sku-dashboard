@@ -1,7 +1,10 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
-import { ChevronDown, ShoppingBag } from "lucide-react";
+import { ChevronDown, Download, ShoppingBag } from "lucide-react";
+import * as XLSX from "xlsx-js-style";
+import { toast } from "sonner";
 import { trpc } from "@/lib/trpc";
+import { buildHandbagBuySessionWorkbook } from "@/lib/handbagBuySheetExport";
 import {
   buildHandbagBuySessions,
   formatHandbagBuyQuantity,
@@ -136,6 +139,8 @@ export default function HandbagBuySessionsPanel() {
   const [expandedSessionId, setExpandedSessionId] = useState<number | null>(
     null
   );
+  const [exportingSessionId, setExportingSessionId] = useState(0);
+  const exportInFlight = useRef(false);
   const sessionsQuery = trpc.handbag.listSessions.useQuery(
     undefined,
     QUERY_OPTIONS
@@ -162,6 +167,53 @@ export default function HandbagBuySessionsPanel() {
 
   const hasError = sessionsQuery.isError || itemsQuery.isError;
   const isLoading = sessionsQuery.isLoading || itemsQuery.isLoading || !model;
+
+  async function exportSession(sessionId: number) {
+    if (exportInFlight.current) return;
+    exportInFlight.current = true;
+    setExportingSessionId(sessionId);
+    try {
+      // Read again at download time: cached quantities or range status must not
+      // silently re-export a previous buy or a newly cancelled colourway.
+      const [sessions, items, range] = await Promise.all([
+        sessionsQuery.refetch({ throwOnError: true }),
+        itemsQuery.refetch({ throwOnError: true }),
+        rangeQuery.refetch({ throwOnError: true }),
+      ]);
+      if (
+        sessions.isError ||
+        items.isError ||
+        range.isError ||
+        !sessions.data ||
+        !items.data ||
+        !range.data
+      ) {
+        throw new Error(
+          "Could not load the latest handbag buys. Please retry the export."
+        );
+      }
+      const session = sessions.data.find(row => row.id === sessionId);
+      if (!session)
+        throw new Error(
+          "This handbag session is no longer available. Refresh and choose a saved session."
+        );
+      const { wb, fileName, rowCount, excludedRowCount } =
+        buildHandbagBuySessionWorkbook(session, items.data, range.data);
+      XLSX.writeFile(wb, fileName, { bookType: "xlsx", cellStyles: true });
+      toast.success(
+        `Exported ${rowCount} handbag colourways from ${session.name}${excludedRowCount ? `; ${excludedRowCount} cancelled or removed colourways excluded` : ""}.`
+      );
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Unable to export the handbag buy sheet."
+      );
+    } finally {
+      exportInFlight.current = false;
+      setExportingSessionId(0);
+    }
+  }
 
   return (
     <section className="space-y-4" aria-label="Handbag buy sessions">
@@ -294,7 +346,22 @@ export default function HandbagBuySessionsPanel() {
                           summary={session.summary}
                           label={`Totals for ${session.name}`}
                         />
-                        <SummaryCounts summary={session.summary} />
+                        <div className="flex flex-wrap items-center justify-between gap-3">
+                          <SummaryCounts summary={session.summary} />
+                          <button
+                            type="button"
+                            aria-label={`Export handbag buy sheet for ${session.name}`}
+                            aria-busy={exportingSessionId === session.id}
+                            disabled={exportingSessionId !== 0}
+                            onClick={() => void exportSession(session.id)}
+                            className="inline-flex items-center gap-2 rounded-lg border px-3 py-2 text-xs font-medium text-foreground transition-colors hover:border-amber-400 hover:bg-amber-50 hover:text-amber-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400 disabled:pointer-events-none disabled:opacity-50"
+                          >
+                            <Download className="h-4 w-4" aria-hidden="true" />
+                            {exportingSessionId === session.id
+                              ? "Exporting…"
+                              : "Export buy sheet"}
+                          </button>
+                        </div>
                       </div>
                       <div id={detailsId} hidden={!expanded}>
                         {expanded &&

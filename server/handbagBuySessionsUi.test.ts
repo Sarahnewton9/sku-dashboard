@@ -172,7 +172,7 @@ const tableQuantities = (html: string) =>
   Array.from(html.matchAll(/<td\b[^>]*>([^<]*)<\/td>/g), match => match[1]);
 
 describe("handbag sessions actual component SSR", () => {
-  it("starts with no session expanded and provides the existing entry link, never an editor or actions", () => {
+  it("starts with no session expanded and provides entry and session-specific export actions, never an editor", () => {
     const html = render();
     expect(html).toContain("Handbag sessions are shared across seasons.");
     expect(html).toMatch(/href="\/handbags"[^>]*>[\s\S]*?Enter handbag buys/);
@@ -180,8 +180,15 @@ describe("handbag sessions actual component SSR", () => {
     expect(html).not.toContain('aria-expanded="true"');
     expect(html).not.toContain("<table");
     expect(html).not.toMatch(
-      /<input|<form|New Session|Delete|Restore|Export|Lock session/
+      /<input|<form|New Session|Delete|Restore|Lock session/
     );
+    expect(html).toContain(
+      'aria-label="Export handbag buy sheet for AU saved session"'
+    );
+    expect(html).toContain(
+      'aria-label="Export handbag buy sheet for US saved session"'
+    );
+    expect(html.match(/Export buy sheet<\/button>/g)).toHaveLength(2);
   });
 
   it("queries only the three handbag read endpoints, for all sessions, with fresh mount/focus reads", () => {
