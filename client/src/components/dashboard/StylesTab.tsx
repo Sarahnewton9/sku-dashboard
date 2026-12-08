@@ -17,8 +17,9 @@ import { buildSkuMetaLookup, resolveSkuMeta } from "@shared/skuMetaIdentity";
 import { buildSampleReceiptLookup, resolveSampleReceiptStatus, sampleReceiptIdentity } from "@shared/sampleReceiptTracking";
 import { buildCancelledSkuKeySet, isCancelledSku } from "@shared/cancelledSkuIdentity";
 import { summariseActiveStyleBuys, getMatchingStyleBuySkus, type StyleBuyFilter } from "@shared/styleBuyStatus";
-import { getBuyMarketTotal, sumBuyMarketTotals, type BuyMarketQuantities } from "@shared/buyMarketTotals";
+import { getBuyMarketTotal, getStoredBuyMarketTotals, sumBuyMarketTotals, type BuyMarketQuantities } from "@shared/buyMarketTotals";
 import { hasSize11ForAllColourways } from "@shared/size11";
+import { createBuyQuantitySaveQueue, type BuyQuantityValues } from "@shared/buyQuantitySaveQueue";
 import { summariseStyleFobCosts } from "@shared/fobEstimates";
 import { buildFobRequestExportRows, getFobCostRequestFilename, getFobRequestExportLayout, isFobCostRequestEligible } from "@shared/fobCostRequest";
 import { getAdjacentStyle } from "@shared/styleDetailNavigation";
@@ -140,6 +141,7 @@ export default function StylesTab() {
   const addStyleImageInputRef = useRef<HTMLInputElement>(null);
   // Pending qty changes (local before saving)
   const pendingQty = useRef<Record<string, number>>({});
+  const quantitySaveQueue = useRef(createBuyQuantitySaveQueue());
 
   const utils = trpc.useUtils();
   const { season } = useSeason();
@@ -716,9 +718,9 @@ export default function StylesTab() {
         (item as any).colour2,
         (item as any).leather2,
       );
-      // Use legacy qty as fallback for auQty so old sessions display correctly
-      const legacyQty = (item as any).qty ?? 0;
-      map[key] = { auQty: (item as any).auQty || legacyQty, usaQty: (item as any).usaQty ?? 0, nycQty: (item as any).nycQty ?? 0, laQty: (item as any).laQty ?? 0 };
+      // A split overseas buy with zero AU must never borrow the legacy total.
+      const { au, usa, nyc, la } = getStoredBuyMarketTotals(item);
+      map[key] = { auQty: au, usaQty: usa, nycQty: nyc, laQty: la };
     }
     return map;
   }, [displayItems]);
@@ -753,7 +755,7 @@ export default function StylesTab() {
   }
 
   function handleQtyChange(style: string, colour: string, leather: string, colour2: string, leather2: string, field: 'au' | 'usa' | 'nyc' | 'la', val: string) {
-    const key = `${getSkuCompositeIdentity(style, colour, leather, colour2, leather2)}|${field}`;
+    const key = `${season}|${selectedSessionId}|${getSkuCompositeIdentity(style, colour, leather, colour2, leather2)}|${field}`;
     if (val === '' || val === null) {
       // Empty field — store 0 so blur handler saves it as 0
       pendingQty.current[key] = 0;
@@ -768,18 +770,21 @@ export default function StylesTab() {
   function handleQtyBlur(style: string, colour: string, leather: string, colour2: string, leather2: string, field: 'au' | 'usa' | 'nyc' | 'la') {
     if (!selectedSessionId || isSessionLocked) return;
     const baseKey = getSkuCompositeIdentity(style, colour, leather, colour2, leather2);
-    const fieldKey = `${baseKey}|${field}`;
+    const rowKey = `${season}|${selectedSessionId}|${baseKey}`;
+    const fieldKey = `${rowKey}|${field}`;
     const newVal = pendingQty.current[fieldKey];
     if (newVal === undefined) return;
     const current = sessionItemMap[baseKey] ?? { auQty: 0, usaQty: 0, nycQty: 0, laQty: 0 };
-    const auQty = field === 'au' ? newVal : current.auQty;
-    const usaQty = field === 'usa' ? newVal : current.usaQty;
-    const nycQty = field === 'nyc' ? newVal : current.nycQty;
-    const laQty = field === 'la' ? newVal : current.laQty;
-    upsertItemMutation.mutate(
-      { sessionId: selectedSessionId, style, colour, leather, colour2, leather2, auQty, usaQty, nycQty, laQty },
-      { onSuccess: () => { refetchItems(); delete pendingQty.current[fieldKey]; } }
-    );
+    const quantityField = `${field}Qty` as keyof BuyQuantityValues;
+    // Keep rapid Tab/Enter edits in order. The next save includes earlier typed
+    // markets even if the selected session query has not refetched yet.
+    return quantitySaveQueue.current.enqueue(rowKey, current, { [quantityField]: newVal }, async quantities => {
+      await upsertItemMutation.mutateAsync({
+        sessionId: selectedSessionId, style, colour, leather, colour2, leather2, ...quantities,
+      });
+      await refetchItems();
+      if (pendingQty.current[fieldKey] === newVal) delete pendingQty.current[fieldKey];
+    }).catch(() => {}); // The mutation's onError displays the failure; retain the draft for retry.
   }
 
   // Toggle Size 11 for the entire style

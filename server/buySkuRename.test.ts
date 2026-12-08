@@ -55,10 +55,24 @@ describe("Buy SKU rename planning", () => {
     });
   });
 
-  it("merges quantities rather than overwriting them when the renamed identity already exists", () => {
+  it("merges true unsplit legacy AU rather than overwriting an existing renamed identity", () => {
+    expect(mergeRenamedBuySessionQuantities(
+      { qty: 60, auQty: 0, usaQty: 0, nycQty: 0, laQty: 0 },
+      { auQty: 40, usaQty: 10, nycQty: 15, laQty: 0 },
+    )).toEqual({ auQty: 100, usaQty: 10, nycQty: 15, laQty: 0, qty: 125 });
+  });
+
+  it("merges an overseas-only source without inventing AU or changing existing target AU", () => {
     expect(mergeRenamedBuySessionQuantities(
       { qty: 60, auQty: 0, usaQty: 25, nycQty: 0, laQty: 5 },
-      { auQty: 40, usaQty: 10, nycQty: 15, laQty: 0 },
-    )).toEqual({ auQty: 100, usaQty: 35, nycQty: 15, laQty: 5, qty: 155 });
+      { qty: 999, auQty: 40, usaQty: 10, nycQty: 15, laQty: 0 },
+    )).toEqual({ auQty: 40, usaQty: 35, nycQty: 15, laQty: 5, qty: 95 });
+  });
+
+  it("keeps AU at zero when both renamed rows contain only overseas quantities", () => {
+    expect(mergeRenamedBuySessionQuantities(
+      { qty: 60, auQty: 0, usaQty: 25, nycQty: 0, laQty: 5 },
+      { qty: 999, auQty: null, usaQty: 10, nycQty: 15, laQty: 0 },
+    )).toEqual({ auQty: 0, usaQty: 35, nycQty: 15, laQty: 5, qty: 55 });
   });
 });

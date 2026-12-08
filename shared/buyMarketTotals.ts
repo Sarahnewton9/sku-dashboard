@@ -37,15 +37,20 @@ export function toBuyMarketTotals(value?: BuyMarketQuantities | null): BuyMarket
 /**
  * Normalise a stored Buy Session item to its four current markets. Old items
  * recorded before the market split retain their quantity in `qty`; that value
- * belongs to AU only when no AU quantity has subsequently been saved.
+ * belongs to AU only when all four saved market quantities are zero or missing.
+ * Once any market has a quantity, `qty` must not be counted as additional AU.
  */
 export function getStoredBuyMarketTotals(value?: StoredBuyMarketQuantities | null): BuyMarketTotals {
   const savedAu = asQuantity(value?.auQty);
+  const usa = asQuantity(value?.usaQty);
+  const nyc = asQuantity(value?.nycQty);
+  const la = asQuantity(value?.laQty);
+  const isUnsplit = savedAu === 0 && usa === 0 && nyc === 0 && la === 0;
   return {
-    au: savedAu || asQuantity(value?.qty),
-    usa: asQuantity(value?.usaQty),
-    nyc: asQuantity(value?.nycQty),
-    la: asQuantity(value?.laQty),
+    au: isUnsplit ? asQuantity(value?.qty) : savedAu,
+    usa,
+    nyc,
+    la,
   };
 }
 
