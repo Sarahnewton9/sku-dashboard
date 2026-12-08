@@ -11,7 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import {
   ChevronDown, ChevronRight, Upload, X, ImageIcon, Download, Mail,
   CheckCircle, RotateCcw, Search, Plus, Calendar, User, ZoomIn,
-  Layers, Trash2, Edit2, Check, Ruler,
+  Layers, Trash2, Edit2, Check, Ruler, ArrowDownToLine,
 } from "lucide-react";
 import { LastMeasurementsPanel } from "./LastMeasurementsPanel";
 import { toast } from "sonner";
@@ -438,7 +438,7 @@ export function SessionCard({
 
 // ─── Style Fit Row ────────────────────────────────────────────────────────────
 
-function StyleFitRow({
+export function StyleFitRow({
   entry,
   styleMeta,
   sessions,
@@ -480,6 +480,7 @@ function StyleFitRow({
   const [localSizeRec, setLocalSizeRec] = useState<string | null | undefined>(undefined);
   const [fittingEmailOpen, setFittingEmailOpen] = useState(false);
   const [includeFullFittingHistory, setIncludeFullFittingHistory] = useState(false);
+  const bottomNewSessionRef = useRef<HTMLButtonElement>(null);
   const { season } = useSeason();
 
   // Auto-expand when a new session is created for this style
@@ -620,19 +621,39 @@ function StyleFitRow({
 
           {/* Fitting Sessions */}
           <div className="space-y-2">
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
                 Fitting Sessions ({sessions.length})
               </label>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 text-xs gap-1.5"
-                onClick={() => onCreateSession(entry.style)}
-              >
-                <Plus className="w-3 h-3" />
-                New Session
-              </Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  className="h-7 text-xs gap-1.5"
+                  aria-label={`Skip to bottom of ${entry.style} fitting sessions`}
+                  onClick={() => {
+                    // Target this style's footer in the dashboard's scroll pane,
+                    // not the window or another expanded style. No edits saved.
+                    bottomNewSessionRef.current?.scrollIntoView({ behavior: "auto", block: "end" });
+                    bottomNewSessionRef.current?.focus({ preventScroll: true });
+                  }}
+                >
+                  <ArrowDownToLine className="w-3 h-3" aria-hidden="true" />
+                  Skip to bottom
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 text-xs gap-1.5"
+                  aria-label={`New session for ${entry.style}`}
+                  onClick={() => onCreateSession(entry.style)}
+                >
+                  <Plus className="w-3 h-3" aria-hidden="true" />
+                  New Session
+                </Button>
+              </div>
             </div>
             {sessions.length === 0 && (
               <p className="text-xs text-muted-foreground italic py-2">
@@ -663,6 +684,20 @@ function StyleFitRow({
                   startInEditMode={session.id === newlyCreatedSessionId}
                 />
               ))}
+            </div>
+            <div className="flex justify-end border-t border-border pt-3">
+              <Button
+                ref={bottomNewSessionRef}
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-7 text-xs gap-1.5"
+                aria-label={`New session for ${entry.style}`}
+                onClick={() => onCreateSession(entry.style)}
+              >
+                <Plus className="w-3 h-3" aria-hidden="true" />
+                New Session
+              </Button>
             </div>
           </div>
 
